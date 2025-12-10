@@ -1,0 +1,533 @@
+import javax.swing.*;
+import java.awt.*;
+import java.io.*;
+import java.util.*;
+
+// =========================
+// Model Classes
+// =========================
+class MenuItem implements Serializable {
+    String name;
+    double price;
+
+    MenuItem(String n, double p) {
+        name = n;
+        price = p;
+    }
+
+    public String toString() {
+        return name + " - $" + String.format("%.2f", price);
+    }
+}
+
+class Restaurant implements Serializable {
+    int id;
+    String name;
+    ArrayList<MenuItem> menu = new ArrayList<>();
+
+    Restaurant(int id, String name) {
+        this.id = id;
+        this.name = name;
+    }
+
+    public String toString() {
+        return id + " - " + name;
+    }
+}
+
+// =========================
+// Admin (DB + Logic)
+// =========================
+class Admin {
+    ArrayList<Restaurant> restaurants = new ArrayList<>();
+    private static final String DATA_FILE = "restaurants.dat";
+    private static final String[] ADMINS = { "admin", "khan", "ahmad" };
+    private static final String[] PASSES = { "1234", "1111", "2222" };
+
+    void loadAll() {
+        try (ObjectInputStream o = new ObjectInputStream(new FileInputStream(DATA_FILE))) {
+            restaurants = (ArrayList<Restaurant>) o.readObject();
+        } catch (Exception ignored) {
+        }
+    }
+
+    void saveAll() {
+        try (ObjectOutputStream o = new ObjectOutputStream(new FileOutputStream(DATA_FILE))) {
+            o.writeObject(restaurants);
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(null, "Error saving data: " + e.getMessage());
+        }
+    }
+
+    boolean login(String u, String p) {
+        for (int i = 0; i < ADMINS.length; i++)
+            if (ADMINS[i].equals(u) && PASSES[i].equals(p))
+                return true;
+        return false;
+    }
+
+    Restaurant findById(int id) {
+        for (Restaurant r : restaurants)
+            if (r.id == id)
+                return r;
+        return null;
+    }
+}
+
+// =========================
+// Main Entry Point
+// =========================
+public class FoodDeliveryCombined {
+    public static void main(String[] args) {
+        SwingUtilities.invokeLater(() -> new MainFrame(new Admin()));
+    }
+}
+
+// =========================
+// Main Window
+// =========================
+class MainFrame extends JFrame {
+    Admin admin;
+
+    MainFrame(Admin admin) {
+        this.admin = admin;
+        admin.loadAll();
+
+        setTitle("Food Delivery");
+        setSize(420, 260);
+        setDefaultCloseOperation(EXIT_ON_CLOSE);
+        setLocationRelativeTo(null);
+        setLayout(new GridLayout(3, 1, 10, 10));
+
+        JButton btnAdmin = new JButton("Admin Panel");
+        JButton btnRestaurant = new JButton("Restaurant Panel");
+        JButton btnCustomer = new JButton("Customer");
+
+        btnAdmin.addActionListener(e -> openAdminLogin());
+        btnRestaurant.addActionListener(e -> openRestaurantLogin());
+        btnCustomer.addActionListener(e -> new CustomerWindow(admin));
+
+        add(btnAdmin);
+        add(btnRestaurant);
+        add(btnCustomer);
+
+        setVisible(true);
+    }
+
+    private void openAdminLogin() {
+        JPanel p = new JPanel(new GridLayout(2, 2));
+        JTextField user = new JTextField();
+        JPasswordField pass = new JPasswordField();
+
+        p.add(new JLabel("Username:"));
+        p.add(user);
+        p.add(new JLabel("Password:"));
+        p.add(pass);
+
+        if (JOptionPane.showConfirmDialog(this, p, "Admin Login", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) {
+            if (admin.login(user.getText(), new String(pass.getPassword())))
+                new AdminWindow(admin);
+            else
+                JOptionPane.showMessageDialog(this, "Invalid credentials");
+        }
+    }
+
+    private void openRestaurantLogin() {
+        String s = JOptionPane.showInputDialog(this, "Enter Restaurant ID:");
+        if (s == null)
+            return;
+
+        try {
+            Restaurant r = admin.findById(Integer.parseInt(s.trim()));
+            if (r != null)
+                new RestaurantWindow(admin, r);
+            else
+                JOptionPane.showMessageDialog(this, "Restaurant not found");
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(this, "Invalid ID");
+        }
+    }
+}
+
+// =========================
+// Admin Window
+// =========================
+class AdminWindow extends JFrame {
+    DefaultListModel<Restaurant> listModel = new DefaultListModel<>();
+    Admin admin;
+
+    AdminWindow(Admin admin) {
+        this.admin = admin;
+
+        setTitle("Admin Panel");
+        setSize(650, 400);
+        setLocationRelativeTo(null);
+        setLayout(new BorderLayout());
+
+        admin.restaurants.forEach(listModel::addElement);
+
+        JList<Restaurant> list = new JList<>(listModel);
+        add(new JScrollPane(list), BorderLayout.CENTER);
+
+        JPanel tools = new JPanel();
+        JButton add = new JButton("Add");
+        JButton edit = new JButton("Edit");
+        JButton del = new JButton("Delete");
+        JButton open = new JButton("Open");
+        JButton seed = new JButton("Seed Sample");
+
+        tools.add(add);
+        tools.add(edit);
+        tools.add(del);
+        tools.add(open);
+        tools.add(seed);
+        add(tools, BorderLayout.SOUTH);
+
+        add.addActionListener(e -> {
+            String name = JOptionPane.showInputDialog(this, "Restaurant name:");
+            if (name != null && !name.trim().isEmpty()) {
+                int id = generateUniqueId();
+                Restaurant r = new Restaurant(id, name.trim());
+                admin.restaurants.add(r);
+                listModel.addElement(r);
+                admin.saveAll();
+            }
+        });
+
+        edit.addActionListener(e -> {
+            Restaurant sel = list.getSelectedValue();
+            if (sel == null) {
+                JOptionPane.showMessageDialog(this, "Select first");
+                return;
+            }
+            String name = JOptionPane.showInputDialog(this, "Edit name:", sel.name);
+            if (name != null && !name.trim().isEmpty()) {
+                sel.name = name.trim();
+                list.repaint();
+                admin.saveAll();
+            }
+        });
+
+        del.addActionListener(e -> {
+            Restaurant sel = list.getSelectedValue();
+            if (sel == null) {
+                JOptionPane.showMessageDialog(this, "Select first");
+                return;
+            }
+            if (JOptionPane.showConfirmDialog(this, "Delete " + sel.name + "?", "Confirm", JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION) {
+                admin.restaurants.remove(sel);
+                listModel.removeElement(sel);
+                admin.saveAll();
+            }
+        });
+
+        open.addActionListener(e -> {
+            Restaurant sel = list.getSelectedValue();
+            if (sel != null)
+                new RestaurantWindow(admin, sel);
+            else
+                JOptionPane.showMessageDialog(this, "Select a restaurant first");
+        });
+
+        seed.addActionListener(e -> {
+            seedSampleData();
+            listModel.clear();
+            admin.restaurants.forEach(listModel::addElement);
+            admin.saveAll();
+        });
+
+        setVisible(true);
+    }
+
+    private int generateUniqueId() {
+        Random rnd = new Random();
+        int id;
+        while (true) {
+            id = 100 + rnd.nextInt(900);
+            boolean used = false;
+            for (Restaurant r : admin.restaurants)
+                if (r.id == id) {
+                    used = true;
+                    break;
+                }
+            if (!used)
+                return id;
+        }
+    }
+
+    private void seedSampleData() {
+        if (!admin.restaurants.isEmpty()) {
+            JOptionPane.showMessageDialog(this, "Restaurants already exist.");
+            return;
+        }
+
+        Restaurant r1 = new Restaurant(generateUniqueId(), "KFC");
+        r1.menu.add(new MenuItem("Zinger Burger", 4.99));
+        r1.menu.add(new MenuItem("Bucket (8 pcs)", 19.99));
+        r1.menu.add(new MenuItem("Fries", 1.99));
+
+        Restaurant r2 = new Restaurant(generateUniqueId(), "Pizza Palace");
+        r2.menu.add(new MenuItem("Margherita", 7.99));
+        r2.menu.add(new MenuItem("Pepperoni", 8.99));
+        r2.menu.add(new MenuItem("Garlic Bread", 2.99));
+
+        Restaurant r3 = new Restaurant(generateUniqueId(), "Sushi Corner");
+        r3.menu.add(new MenuItem("California Roll", 6.50));
+        r3.menu.add(new MenuItem("Salmon Nigiri", 3.75));
+        r3.menu.add(new MenuItem("Miso Soup", 1.50));
+
+        admin.restaurants.add(r1);
+        admin.restaurants.add(r2);
+        admin.restaurants.add(r3);
+        JOptionPane.showMessageDialog(this, "Sample restaurants added.");
+    }
+}
+
+// =========================
+// Restaurant Window
+// =========================
+class RestaurantWindow extends JFrame {
+    DefaultListModel<MenuItem> menuModel = new DefaultListModel<>();
+    Admin admin;
+    Restaurant r;
+
+    RestaurantWindow(Admin admin, Restaurant r) {
+        this.admin = admin;
+        this.r = r;
+
+        setTitle("Restaurant: " + r.name + " (ID: " + r.id + ")");
+        setSize(650, 400);
+        setLocationRelativeTo(null);
+        setLayout(new BorderLayout());
+
+        r.menu.forEach(menuModel::addElement);
+        JList<MenuItem> menuList = new JList<>(menuModel);
+        add(new JScrollPane(menuList), BorderLayout.CENTER);
+
+        JPanel tools = new JPanel();
+        JButton add = new JButton("Add Item");
+        JButton edit = new JButton("Edit Item");
+        JButton del = new JButton("Delete");
+        JButton save = new JButton("Save");
+
+        tools.add(add);
+        tools.add(edit);
+        tools.add(del);
+        tools.add(save);
+        add(tools, BorderLayout.SOUTH);
+
+        add.addActionListener(e -> {
+            JPanel p = new JPanel(new GridLayout(2, 2));
+            JTextField n = new JTextField();
+            JTextField pr = new JTextField();
+            p.add(new JLabel("Name:"));
+            p.add(n);
+            p.add(new JLabel("Price:"));
+            p.add(pr);
+
+            if (JOptionPane.showConfirmDialog(this, p, "Add Item", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) {
+                try {
+                    String name = n.getText().trim();
+                    if (name.isEmpty())
+                        throw new IllegalArgumentException("Empty name");
+                    MenuItem mi = new MenuItem(name, Double.parseDouble(pr.getText()));
+                    r.menu.add(mi);
+                    menuModel.addElement(mi);
+                } catch (Exception ex) {
+                    JOptionPane.showMessageDialog(this, "Invalid input: " + ex.getMessage());
+                }
+            }
+        });
+
+        edit.addActionListener(e -> {
+            MenuItem sel = menuList.getSelectedValue();
+            if (sel == null) {
+                JOptionPane.showMessageDialog(this, "Select");
+                return;
+            }
+
+            JPanel p = new JPanel(new GridLayout(2, 2));
+            JTextField n = new JTextField(sel.name);
+            JTextField pr = new JTextField(String.valueOf(sel.price));
+            p.add(new JLabel("Name:"));
+            p.add(n);
+            p.add(new JLabel("Price:"));
+            p.add(pr);
+
+            if (JOptionPane.showConfirmDialog(this, p, "Edit", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) {
+                try {
+                    String name = n.getText().trim();
+                    if (name.isEmpty())
+                        throw new IllegalArgumentException("Empty name");
+                    sel.name = name;
+                    sel.price = Double.parseDouble(pr.getText());
+                    menuList.repaint();
+                } catch (Exception ex) {
+                    JOptionPane.showMessageDialog(this, "Invalid price or name");
+                }
+            }
+        });
+
+        del.addActionListener(e -> {
+            MenuItem sel = menuList.getSelectedValue();
+            if (sel != null && JOptionPane.showConfirmDialog(this, "Delete " + sel.name + "?", "Confirm", JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION) {
+                r.menu.remove(sel);
+                menuModel.removeElement(sel);
+            } else
+                JOptionPane.showMessageDialog(this, "Select an item");
+        });
+
+        save.addActionListener(e -> {
+            admin.saveAll();
+            JOptionPane.showMessageDialog(this, "Saved.");
+        });
+
+        setVisible(true);
+    }
+}
+
+// =========================
+// Customer Window
+// =========================
+class CustomerWindow extends JFrame {
+    DefaultListModel<MenuItem> cart = new DefaultListModel<>();
+
+    CustomerWindow(Admin admin) {
+        setTitle("Customer");
+        setSize(900, 500);
+        setLocationRelativeTo(null);
+        setLayout(new BorderLayout());
+
+        DefaultListModel<Restaurant> restModel = new DefaultListModel<>();
+        admin.restaurants.forEach(restModel::addElement);
+
+        JList<Restaurant> restList = new JList<>(restModel);
+        DefaultListModel<MenuItem> menuModel = new DefaultListModel<>();
+        JList<MenuItem> menuList = new JList<>(menuModel);
+        JList<MenuItem> cartList = new JList<>(cart);
+
+        JButton load = new JButton("Load Menu");
+        JButton add = new JButton("Add to Cart");
+        JButton remove = new JButton("Remove from Cart");
+        JButton checkout = new JButton("Checkout");
+
+        // Load menu
+        load.addActionListener(e -> {
+            Restaurant sel = restList.getSelectedValue();
+            if (sel != null) {
+                menuModel.clear();
+                sel.menu.forEach(menuModel::addElement);
+            } else
+                JOptionPane.showMessageDialog(this, "Select a restaurant first");
+        });
+
+        // Add to cart
+        add.addActionListener(e -> {
+            MenuItem sel = menuList.getSelectedValue();
+            if (sel != null)
+                cart.addElement(new MenuItem(sel.name, sel.price));
+            else
+                JOptionPane.showMessageDialog(this, "Select a menu item first");
+        });
+
+        // Remove from cart
+        remove.addActionListener(e -> {
+            MenuItem sel = cartList.getSelectedValue();
+            if (sel != null)
+                cart.removeElement(sel);
+            else
+                JOptionPane.showMessageDialog(this, "Select cart item to remove");
+        });
+
+        // Checkout
+        checkout.addActionListener(e -> {
+            if (cart.isEmpty()) {
+                JOptionPane.showMessageDialog(this, "Cart empty");
+                return;
+            }
+
+            JPanel form = new JPanel(new GridLayout(3, 2, 5, 5));
+            JTextField customerName = new JTextField();
+            JTextField customerLocation = new JTextField();
+            JTextField phone = new JTextField();
+
+            form.add(new JLabel("Customer Name:"));
+            form.add(customerName);
+            form.add(new JLabel("Delivery Location:"));
+            form.add(customerLocation);
+            form.add(new JLabel("Phone (optional):"));
+            form.add(phone);
+
+            if (JOptionPane.showConfirmDialog(this, form, "Enter Delivery Details", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION)
+                return;
+
+            String name = customerName.getText().trim();
+            String location = customerLocation.getText().trim();
+            String phoneStr = phone.getText().trim();
+
+            if (name.isEmpty() || location.isEmpty()) {
+                JOptionPane.showMessageDialog(this, "Please fill both Name and Location.");
+                return;
+            }
+
+            // Generate bill
+            double total = 0;
+            StringBuilder sb = new StringBuilder();
+            sb.append("========= FOOD INVOICE =========\nCustomer: ").append(name).append("\n");
+            if (!phoneStr.isEmpty())
+                sb.append("Phone: ").append(phoneStr).append("\n");
+            sb.append("Delivery Location: ").append(location).append("\n--------------------------------\n");
+
+            for (int i = 0; i < cart.size(); i++) {
+                MenuItem m = cart.getElementAt(i);
+                sb.append(String.format("%d) %s - $%.2f\n", i + 1, m.name, m.price));
+                total += m.price;
+            }
+
+            sb.append("--------------------------------\n");
+            sb.append(String.format("Total Amount: $%.2f\n", total));
+            sb.append("================================\nThank you for your order!\n");
+
+            JTextArea billArea = new JTextArea(sb.toString());
+            billArea.setEditable(false);
+            billArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+            JScrollPane scroll = new JScrollPane(billArea);
+            scroll.setPreferredSize(new Dimension(480, 320));
+
+            JOptionPane.showMessageDialog(this, scroll, "Final Bill", JOptionPane.PLAIN_MESSAGE);
+
+            // Save invoice
+            int saveOpt = JOptionPane.showConfirmDialog(this, "Save invoice to a file?", "Save", JOptionPane.YES_NO_OPTION);
+            if (saveOpt == JOptionPane.YES_OPTION) {
+                JFileChooser fc = new JFileChooser();
+                fc.setSelectedFile(new File("invoice.txt"));
+                if (fc.showSaveDialog(this) == JFileChooser.APPROVE_OPTION) {
+                    File f = fc.getSelectedFile();
+                    try (PrintWriter pw = new PrintWriter(new FileWriter(f))) {
+                        pw.write(sb.toString());
+                        JOptionPane.showMessageDialog(this, "Saved to " + f.getAbsolutePath());
+                    } catch (IOException ex) {
+                        JOptionPane.showMessageDialog(this, "Error saving file: " + ex.getMessage());
+                    }
+                }
+            }
+
+            cart.clear();
+        });
+
+        JPanel top = new JPanel();
+        top.add(load);
+        top.add(add);
+        top.add(remove);
+        top.add(checkout);
+        add(top, BorderLayout.NORTH);
+
+        JSplitPane leftSplit = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, new JScrollPane(restList), new JScrollPane(menuList));
+        leftSplit.setDividerLocation(300);
+        JSplitPane mainSplit = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, leftSplit, new JScrollPane(cartList));
+        mainSplit.setDividerLocation(650);
+        add(mainSplit, BorderLayout.CENTER);
+
+        setVisible(true);
+    }
+}
